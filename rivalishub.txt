@@ -1,0 +1,604 @@
+1) index.html
+
+Save as index.html at project root.
+
+<!-- index.html -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>RIVALIS — Hub</title>
+
+  <!-- Player 2 font placeholder - load webfont if you have it, fallback to system -->
+  <link rel="preload" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap" as="style">
+  <link rel="stylesheet" href="src/styles/theme.css">
+
+  <!-- React + ReactDOM via CDN -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+
+  <!-- Router: tiny client router (we will use hash routing) -->
+  <script type="module" src="src/main.jsx"></script>
+  <meta name="theme-color" content="#070607">
+</head>
+<body>
+  <div id="root"></div>
+
+  <!-- Assets instructions -->
+  <!-- Put your images here:
+       assets/logo.png
+       assets/dashboard-bg.png
+       assets/avatar_placeholder.png
+       assets/tiles/solo.png
+       assets/tiles/burnouts.png
+       assets/tiles/live.png
+       assets/tiles/run.png
+       assets/tiles/gameboard.png
+  -->
+
+  <!-- If browser blocks module imports, open index.html served over http(s) (Netlify/Replit) -->
+</body>
+</html>
+
+
+---
+
+2) src/main.jsx
+
+Save as src/main.jsx.
+
+// src/main.jsx
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import App from './App.jsx';
+
+// Bootstrap
+const root = createRoot(document.getElementById('root'));
+root.render(React.createElement(App));
+
+
+---
+
+3) src/App.jsx
+
+Save as src/App.jsx.
+
+// src/App.jsx
+import React, { useEffect, useState } from 'react';
+import Navbar from './components/Navbar.jsx';
+import Dashboard from './views/Dashboard.jsx';
+import Chat from './views/Chat.jsx';
+import Leaderboard from './views/Leaderboard.jsx';
+import AvatarCreator from './views/AvatarCreator.jsx';
+
+// Firebase imports
+import { auth } from './firebase/firebase_config.js';
+import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-auth.js";
+
+export default function App() {
+  const [route, setRoute] = useState(window.location.hash.replace('#','') || 'dashboard');
+  const [user, setUser] = useState(null);
+
+  useEffect(() => {
+    function onHash() { setRoute(window.location.hash.replace('#','') || 'dashboard'); }
+    window.addEventListener('hashchange', onHash);
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      // enforce login for protected routes (dashboard/chat/leaderboard/avatar)
+      const protectedRoutes = ['dashboard','chat','leaderboard','avatar','profile'];
+      if (!u && protectedRoutes.includes(route)) {
+        window.location.hash = 'login';
+      } else if (u && route === 'login') {
+        window.location.hash = 'dashboard';
+      }
+    });
+    return () => { window.removeEventListener('hashchange', onHash); unsub(); };
+  }, [route]);
+
+  // Simple route dispatcher
+  function renderRoute() {
+    if (route === 'login' || route === '') {
+      // Use index.html login UI inside SPA
+      return (
+        <div style={{padding:20}}>
+          <h2 style={{textAlign:'center'}}>RIVALIS</h2>
+          <p style={{textAlign:'center'}}>Get hooked. Out-train. Out-rival.</p>
+          <div id="loginMount" />
+        </div>
+      );
+    }
+    if (route === 'dashboard') return <Dashboard />;
+    if (route === 'chat') return <Chat />;
+    if (route === 'leaderboard') return <Leaderboard />;
+    if (route === 'avatar') return <AvatarCreator onSaved={() => { window.location.hash = 'dashboard'; }} />;
+    if (route === 'profile') return <div style={{padding:20}}>Profile: coming</div>;
+    return <div style={{padding:20}}>Unknown route</div>;
+  }
+
+  return (
+    <div className="app-shell">
+      <Navbar />
+      <main style={{padding:18}}>
+        {renderRoute()}
+      </main>
+    </div>
+  );
+}
+
+
+---
+
+4) src/components/Navbar.jsx
+
+Save as src/components/Navbar.jsx.
+
+// src/components/Navbar.jsx
+import React, { useEffect, useState } from 'react';
+import { auth, db } from '../firebase/firebase_config.js';
+import { signOut } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-auth.js";
+import { doc, getDoc } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore.js";
+
+export default function Navbar(){
+  const [avatar, setAvatar] = useState(null);
+  const [user, setUser] = useState(null);
+
+  useEffect(()=>{
+    const unsub = auth.onAuthStateChanged(async (u)=>{
+      setUser(u);
+      if(u){
+        try {
+          const snap = await getDoc(doc(db,'users',u.uid));
+          if(snap.exists()){
+            const d = snap.data();
+            if(d.avatarURL) setAvatar(d.avatarURL);
+          }
+        } catch(e){ console.warn(e); }
+      } else setAvatar(null);
+    });
+    return ()=> unsub();
+  },[]);
+
+  return (
+    <header className="topbar">
+      <div className="left">
+        <button className="hamburger" onClick={()=> {
+          const panel = document.getElementById('menuPanel');
+          if(panel) panel.style.display = panel.style.display === 'block' ? 'none' : 'block';
+        }}>≡</button>
+        <a className="logo-link" href="#dashboard" onClick={()=> window.location.hash='dashboard'}>
+          <img src="assets/logo.png" alt="logo" className="logo-img" />
+          <span className="brand">RIVALIS</span>
+        </a>
+      </div>
+
+      <div id="menuPanel" className="menu-panel" style={{display:'none'}}>
+        <a href="#profile">Profile</a>
+        <a href="#chat">Global Chat</a>
+        <a href="#leaderboard">Leaderboard</a>
+        <a href="#" onClick={async ()=> { await signOut(auth); window.location.hash='login'; }}>Logout</a>
+      </div>
+
+      <div className="right">
+        <button className="dash-btn" onClick={()=> window.location.hash='dashboard'}>Dashboard</button>
+        <div className="avatar-wrap" title="Open avatar editor" onClick={()=> { window.location.hash='avatar'; }}>
+          {avatar ? <img src={avatar} className="top-avatar" /> : <img src="assets/avatar_placeholder.png" className="top-avatar" />}
+        </div>
+      </div>
+    </header>
+  );
+}
+5) src/views/Dashboard.jsx
+
+Save as src/views/Dashboard.jsx.
+
+// src/views/Dashboard.jsx
+import React, { useEffect } from 'react';
+
+const SOLO_URL = 'https://solorivalis.netlify.app';
+
+export default function Dashboard(){
+  useEffect(()=>{ document.body.classList.remove('fade-out'); },[]);
+
+  function openComing(){ const m = document.getElementById('comingModal'); if(m) m.style.display='flex'; }
+  function closeComing(){ const m = document.getElementById('comingModal'); if(m) m.style.display='none'; }
+
+  async function soloClick(){
+    document.body.classList.add('fade-out');
+    setTimeout(()=> { window.location.href = SOLO_URL; }, 280);
+  }
+
+  return (
+    <div>
+      <section className="hero" style={{backgroundImage:"url('assets/dashboard-bg.png')", height:220, borderRadius:10}}></section>
+
+      <section className="tiles-grid" style={{marginTop:18}}>
+        <article className="tile card" onClick={soloClick}>
+          <img className="tile-img" src="assets/tiles/solo.png" alt="solo" />
+          <div className="tile-text">Solo</div>
+        </article>
+
+        <article className="tile card coming" onClick={openComing}>
+          <img className="tile-img" src="assets/tiles/burnouts.png" alt="burnouts" />
+          <div className="tile-text">Burnouts</div>
+        </article>
+
+        <article className="tile card coming" onClick={openComing}>
+          <img className="tile-img" src="assets/tiles/live.png" alt="live" />
+          <div className="tile-text">Live</div>
+        </article>
+
+        <article className="tile card coming" onClick={openComing}>
+          <img className="tile-img" src="assets/tiles/run.png" alt="run" />
+          <div className="tile-text">Run</div>
+        </article>
+
+        <article className="tile card coming" onClick={openComing}>
+          <img className="tile-img" src="assets/tiles/gameboard.png" alt="gameboard" />
+          <div className="tile-text">Gameboard</div>
+        </article>
+      </section>
+
+      <div id="comingModal" className="modal-backdrop" style={{display:'none'}}>
+        <div className="modal">
+          <h3>Coming Soon</h3>
+          <p>This feature is coming soon — stay tuned.</p>
+          <button className="btn" onClick={()=> closeComing()}>Close</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+---
+
+6) src/views/Chat.jsx
+
+Save as src/views/Chat.jsx.
+
+// src/views/Chat.jsx
+import React from 'react';
+
+export default function Chat(){
+  return (
+    <div style={{maxWidth:1000, margin:'12px auto'}}>
+      <h2>Global Chat</h2>
+      <p className="muted-small">Discord embedded chat</p>
+      <div className="card">
+        <iframe src="https://discord.com/widget?id=1416643069574516890&theme=dark" width="100%" height="600" frameBorder="0" allowTransparency="true"></iframe>
+      </div>
+    </div>
+  );
+}
+
+
+---
+
+7) src/views/Leaderboard.jsx
+
+Save as src/views/Leaderboard.jsx.
+
+// src/views/Leaderboard.jsx
+import React, { useEffect, useState } from 'react';
+import { db } from '../firebase/firebase_config.js';
+import { collection, query, orderBy, limit, onSnapshot } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore.js";
+
+export default function Leaderboard(){
+  const [players, setPlayers] = useState([]);
+  useEffect(()=> {
+    const q = query(collection(db,'users'), orderBy('points','desc'), limit(20));
+    const unsub = onSnapshot(q, snap => {
+      const arr = [];
+      snap.forEach(doc => arr.push({ id: doc.id, ...(doc.data()) }));
+      setPlayers(arr);
+    });
+    return ()=> unsub();
+  },[]);
+
+  return (
+    <div style={{maxWidth:1100, margin:'12px auto'}}>
+      <div className="founder-banner card">
+        <div className="founder-title">PYRUBAY2LA • FOUNDER • UNTOUCHABLE</div>
+      </div>
+
+      <div style={{display:'flex', gap:18}}>
+        <div style={{flex:1}} className="card">
+          <h4>Discord Feed</h4>
+          <iframe src="https://discord.com/widget?id=1418260575745605764&theme=dark" width="100%" height="420" frameBorder="0" allowTransparency="true"></iframe>
+        </div>
+
+        <div style={{width:420}} className="card">
+          <h4>Top Players (Hub)</h4>
+          <div id="leaderboardList">
+            {players.map((p, i) => (
+              <div key={p.id} className="leader-row">
+                <div className="rank">{i+1}</div>
+                <div className="player">
+                  {p.avatarURL ? <img src={p.avatarURL} className="mini-avatar" /> : <div className="mini-avatar placeholder" />}
+                  <div className="meta" style={{marginLeft:8}}>
+                    <div className="name">{p.displayName || p.email || 'Anon'}</div>
+                    <div className="sub">{(p.points||0)} pts • {(p.chips||0)} chips</div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+---
+
+8) src/views/AvatarCreator.jsx
+
+Save as src/views/AvatarCreator.jsx.
+(This is the functional avatar creator we discussed — M/F silhouettes, full color picker, optional accessories, saves to Firestore as SVG data URI, shows in navbar/profile after save.)
+
+// src/views/AvatarCreator.jsx
+import React, { useEffect, useState, useRef } from "https://cdn.skypack.dev/react";
+import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-auth.js";
+import { doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore.js";
+import { auth, db } from '../firebase/firebase_config.js';
+
+export default function AvatarCreator({ onSaved }){
+  const [user, setUser] = useState(null);
+  const [silhouette, setSilhouette] = useState('male');
+  const [primaryColor, setPrimaryColor] = useState('#ff2a2a');
+  const [accessory, setAccessory] = useState('none');
+  const [eyes, setEyes] = useState('round');
+  const [mouth, setMouth] = useState('neutral');
+  const [loading, setLoading] = useState(false);
+  const previewRef = useRef(null);
+
+  useEffect(()=>{
+    const unsub = onAuthStateChanged(auth, async (u)=>{
+      if(!u) { window.location.hash = 'login'; return; }
+      setUser(u);
+      // load existing
+      try {
+        const s = await getDoc(doc(db,'users',u.uid));
+        if(s.exists()){
+          const d = s.data();
+          if(d.avatarURL){
+            // optional: parse dataURI to populate fields (skip for now)
+          }
+        }
+      } catch(e){ console.warn(e); }
+    });
+    return ()=> unsub();
+  },[]);
+
+  function renderSVG(){
+    let bodyShape = silhouette === 'male'
+      ? `<rect x="60" y="110" width="200" height="250" rx="28" />`
+      : `<ellipse cx="160" cy="235" rx="110" ry="155" />`;
+
+    let eyesSVG = eyes === 'round'
+      ? `<circle cx="130" cy="170" r="8" /><circle cx="190" cy="170" r="8" />`
+      : eyes === 'almond'
+        ? `<ellipse cx="130" cy="170" rx="12" ry="6" /><ellipse cx="190" cy="170" rx="12" ry="6" />`
+        : `<rect x="122" y="166" width="16" height="4" rx="2" /><rect x="182" y="166" width="16" height="4" rx="2" />`;
+
+    let mouthSVG = mouth === 'smile'
+      ? `<path d="M120 205 Q160 230 200 205" stroke="black" stroke-width="4" fill="none" stroke-linecap="round"/>`
+      : mouth === 'open'
+        ? `<ellipse cx="160" cy="210" rx="18" ry="10" fill="#111"/>`
+        : `<line x1="130" y1="206" x2="190" y2="206" stroke="#111" stroke-width="3" stroke-linecap="round"/>`;
+
+    let acc = '';
+    if(accessory === 'glasses') acc = `<rect x="112" y="158" width="36" height="18" rx="6" fill="none" stroke="#111" stroke-width="3"/><rect x="172" y="158" width="36" height="18" rx="6" fill="none" stroke="#111" stroke-width="3"/><line x1="148" y1="167" x2="172" y2="167" stroke="#111" stroke-width="3"/>`;
+    if(accessory === 'headband') acc = `<rect x="80" y="120" width="160" height="12" rx="6" fill="#111" />`;
+    if(accessory === 'cap') acc = `<path d="M80 140 Q160 110 240 140 Q200 120 160 120 Q120 120 80 140 Z" fill="#111" />`;
+    if(accessory === 'sunglasses') acc = `<rect x="100" y="152" width="80" height="28" rx="6" fill="#000"/><rect x="180" y="152" width="40" height="28" rx="6" fill="#000"/>`;
+
+    const svg = `
+      <svg xmlns="http://www.w3.org/2000/svg" width="320" height="420" viewBox="0 0 320 420">
+        <defs>
+          <linearGradient id="g1" x1="0" x2="1">
+            <stop offset="0" stop-color="${primaryColor}" stop-opacity="1"/>
+            <stop offset="1" stop-color="#220000" stop-opacity="0.95"/>
+          </linearGradient>
+        </defs>
+        <rect width="100%" height="100%" fill="transparent"/>
+        <g transform="translate(0,0)" fill="url(#g1)">${bodyShape}</g>
+        <g transform="translate(0,0)" fill="#000">${eyesSVG} ${mouthSVG} ${acc}</g>
+      </svg>
+    `;
+    return svg;
+  }
+
+  useEffect(()=> {
+    if(previewRef.current) previewRef.current.innerHTML = renderSVG();
+  }, [silhouette, primaryColor, accessory, eyes, mouth]);
+
+  async function handleSave(){
+    if(!user) return alert('Sign in required');
+    setLoading(true);
+    try {
+      const svg = renderSVG();
+      const dataUri = 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+      await setDoc(doc(db,'users',user.uid), { avatarURL: dataUri, profileComplete: true }, { merge:true });
+      setLoading(false);
+      if(onSaved) onSaved && onSaved(dataUri);
+      alert('Avatar saved');
+    } catch(e){ console.error(e); alert('Save failed'); setLoading(false); }
+  }
+
+  return (
+    <div style={{maxWidth:900, margin:'20px auto'}} className="card">
+      <h2>Create Your Avatar</h2>
+      <div style={{display:'flex', gap:12}}>
+        <div style={{width:360}}>
+          <div ref={previewRef} style={{width:360, height:470, borderRadius:12, overflow:'hidden', background:'#111'}} />
+          <div className="muted-small" style={{marginTop:8}}>Full body preview. Saved avatar will show circular in navbar/profile.</div>
+        </div>
+
+        <div style={{flex:1}}>
+          <label>Silhouette:
+            <select value={silhouette} onChange={e=>setSilhouette(e.target.value)} style={{marginLeft:8}}>
+              <option value="male">Male</option><option value="female">Female</option>
+            </select>
+          </label>
+
+          <label style={{display:'block', marginTop:10}}>Primary Color:
+            <input type="color" value={primaryColor} onChange={e=>setPrimaryColor(e.target.value)} style={{marginLeft:8}} />
+          </label>
+
+          <label style={{display:'block', marginTop:10}}>Eyes:
+            <select value={eyes} onChange={e=>setEyes(e.target.value)} style={{marginLeft:8}}>
+              <option value="round">Round</option><option value="almond">Almond</option><option value="line">Line</option>
+            </select>
+          </label>
+
+          <label style={{display:'block', marginTop:10}}>Mouth:
+            <select value={mouth} onChange={e=>setMouth(e.target.value)} style={{marginLeft:8}}>
+              <option value="neutral">Neutral</option><option value="smile">Smile</option><option value="open">Open</option>
+            </select>
+          </label>
+
+          <label style={{display:'block', marginTop:10}}>Accessory:
+            <select value={accessory} onChange={e=>setAccessory(e.target.value)} style={{marginLeft:8}}>
+              <option value="none">None</option>
+              <option value="glasses">Glasses</option>
+              <option value="headband">Headband</option>
+              <option value="cap">Cap</option>
+              <option value="sunglasses">Sunglasses</option>
+            </select>
+          </label>
+
+          <div style={{marginTop:16}}>
+            <button className="btn" onClick={handleSave} disabled={loading}>{loading?'Saving...':'Save Avatar'}</button>
+            <button className="btn ghost" style={{marginLeft:8}} onClick={()=> {
+              setSilhouette('male'); setPrimaryColor('#ff2a2a'); setAccessory('none'); setEyes('round'); setMouth('neutral');
+            }}>Reset</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+9) src/firebase/firebase_config.js
+
+Save as src/firebase/firebase_config.js. (This uses the Firebase config you provided earlier.)
+
+// src/firebase/firebase_config.js
+import { initializeApp } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-app.js";
+import { getAuth } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-auth.js";
+import { getFirestore } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore.js";
+import { getAnalytics } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-analytics.js";
+
+/* YOUR FIREBASE CONFIG — you provided this earlier */
+const firebaseConfig = {
+  apiKey: "AIzaSyBN6eiU3qT8D9_Rp_fVrMCZz8h20PlQEKI",
+  authDomain: "rivalis-2fc64.firebaseapp.com",
+  projectId: "rivalis-2fc64",
+  storageBucket: "rivalis-2fc64.firebasestorage.app",
+  messagingSenderId: "847162948235",
+  appId: "1:847162948235:web:143be4a84db72209a3b28e",
+  measurementId: "G-CMSS4WQB6X"
+};
+
+const app = initializeApp(firebaseConfig);
+try { getAnalytics(app); } catch(e) {}
+export const auth = getAuth(app);
+export const db = getFirestore(app);
+export default app;
+
+
+---
+
+10) src/styles/theme.css
+
+Save as src/styles/theme.css.
+
+/* src/styles/theme.css */
+:root{
+  --bg:#070607; --panel:#0b0b0b; --muted:#bdbdbd; --accent:#ff2a2a; --accent-2:#3b0022;
+  font-family: "Player 2", system-ui, -apple-system, "Segoe UI", Roboto, Arial;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:#fff}
+.topbar{display:flex;justify-content:space-between;align-items:center;padding:10px 18px;position:sticky;top:0;background:linear-gradient(180deg, rgba(0,0,0,0.6), rgba(0,0,0,0.2));z-index:800}
+.logo-img{height:44px;margin-right:8px}
+.logo-link{display:flex;align-items:center;gap:8px;color:#fff;text-decoration:none}
+.brand{font-weight:800;font-size:18px}
+.menu-panel{position:fixed;left:10px;top:64px;background:var(--panel);padding:10px;border-radius:8px;display:none;z-index:1200;border:1px solid rgba(255,255,255,0.03)}
+.menu-panel a{display:block;color:#fff;text-decoration:none;padding:8px 10px;border-radius:6px}
+.menu-panel a:hover{background:rgba(255,255,255,0.02)}
+.container{max-width:1200px;margin:18px auto;padding:12px}
+.card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:14px;border-radius:12px}
+.hero{height:220px;border-radius:10px;background-size:cover;background-position:center;margin-bottom:18px;box-shadow:inset 0 0 60px rgba(255,40,40,0.06)}
+.tiles-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px}
+.tile{display:flex;align-items:center;gap:12px;padding:12px;border-radius:12px;cursor:pointer;transition:transform .18s ease, box-shadow .18s}
+.tile:hover{transform:translateY(-6px);box-shadow:0 8px 30px rgba(255,40,40,0.08)}
+.tile-img{width:92px;height:92px;object-fit:cover;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,0.6)}
+.tile-text{font-size:20px;font-weight:800}
+.coming .tile-text{opacity:0.9}
+.modal-backdrop{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,0.7);display:flex;align-items:center;justify-content:center;z-index:2000}
+.modal{background:#0b0b0b;padding:18px;border-radius:12px;width:92%;max-width:720px;border:1px solid rgba(255,255,255,0.03)}
+.avatar-wrap{width:44px;height:44px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.top-avatar{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.avatar-large img{width:180px;border-radius:16px}
+.btn{background:var(--accent);border:0;padding:8px 12px;border-radius:8px;color:#fff;cursor:pointer}
+.btn.ghost{background:transparent;border:1px solid rgba(255,255,255,0.04)}
+.fade-out{animation:fadeOut .32s forwards}
+@keyframes fadeOut{to{opacity:0;transform:scale(.998)}}
+.muted-small{color:var(--muted);font-size:13px}
+.founder-banner{background:linear-gradient(90deg, rgba(255,50,50,0.06), rgba(255,20,20,0.03));padding:12px;border-radius:10px;margin-bottom:12px;box-shadow:0 8px 30px rgba(255,20,20,0.04)}
+.founder-title{font-weight:900;color:var(--accent);font-size:18px;letter-spacing:1px}
+.leader-row{display:flex;align-items:center;gap:8px;padding:8px;border-bottom:1px solid rgba(255,255,255,0.02)}
+.mini-avatar{width:44px;height:44px;border-radius:8px;object-fit:cover}
+.rank{width:30px;font-weight:800}
+.player{display:flex;gap:8px;align-items:center}
+.preview-mini{display:inline-block;padding:6px 8px;border-radius:6px;background:rgba(255,255,255,0.02);margin:6px}
+.badge-mini{display:inline-block;padding:6px 8px;margin:6px;background:rgba(255,255,255,0.02);border-radius:8px}
+
+
+---
+
+11) README.txt
+
+Save as README.txt (root).
+
+Rivalis Hub - React (CDN) Project
+
+Structure (create these folders):
+/assets
+  /tiles
+/src
+  /components
+  /views
+  /firebase
+  /styles
+
+Files provided:
+- index.html
+- src/main.jsx
+- src/App.jsx
+- src/components/Navbar.jsx
+- src/views/Dashboard.jsx
+- src/views/Chat.jsx
+- src/views/Leaderboard.jsx
+- src/views/AvatarCreator.jsx
+- src/firebase/firebase_config.js
+- src/styles/theme.css
+- README.txt
+
+Setup steps:
+1) Place your assets in /assets and /assets/tiles.
+2) Host over HTTPS (Netlify/Replit) for modules to load correctly.
+3) Ensure Firebase project configuration in src/firebase/firebase_config.js is correct.
+4) In Firebase console, enable Authentication: Email/Password and Google.
+5) Create Firestore with collections 'users' and 'sessions'. Basic client rules allow read/write for authenticated users; tighten later.
+6) Open index.html on your host. The app uses hash routing (#dashboard, #chat, #leaderboard, #avatar, #login).
+
+Notes:
+- Solo tile opens https://solorivalis.netlify.app in same tab (smooth fade).
+- Avatar saved as SVG data URI at users/{uid}.avatarURL.
+- Leaderboard uses firestore users collection for points, chips.
+- Discord widgets use channel IDs you provided.
